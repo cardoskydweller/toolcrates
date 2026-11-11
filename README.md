@@ -298,7 +298,7 @@ The tests check these points:
 
 To add a crate:
 
-1. Make a folder with the short name (for example `pidproof/`).
+1. Make a folder with the short name of the crate (for example `<name>/`).
 2. Name the package `toolcrates-<name>` in its `Cargo.toml`. Use `version.workspace = true` and
    `edition.workspace = true`.
 3. Add the folder to `members` in the root `Cargo.toml`.

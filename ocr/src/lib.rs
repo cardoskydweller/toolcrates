@@ -146,6 +146,7 @@ mod tests {
 
     /// `tests/fixtures/ocr-synthetic.png`: drawn by `ocr-synthetic.swift` on an 804×1748 canvas (402×874 pt at 2x)
     /// with "Email address" centred at 591 pt and "Sign in" at 734 pt from the top.
+    #[cfg(target_os = "macos")]
     #[test]
     fn vision_reads_the_synthetic_screen_with_a_top_left_origin() {
         let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ocr-synthetic.png");
@@ -173,6 +174,27 @@ mod tests {
         assert_eq!(order.last(), Some(&"Sign in"), "{order:?}");
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn texts_sort_top_to_bottom_then_left_to_right() {
+        let t = |s: &str, x: f64, y: f64| Text {
+            s: s.into(),
+            x,
+            y,
+            w: 0.1,
+            h: 0.02,
+        };
+        let mut texts = vec![
+            t("bottom", 0.1, 0.8),
+            t("top right", 0.6, 0.1),
+            t("top left", 0.2, 0.1),
+        ];
+        sort(&mut texts);
+        let order: Vec<&str> = texts.iter().map(|t| t.s.as_str()).collect();
+        assert_eq!(order, ["top left", "top right", "bottom"]);
+    }
+
+    #[cfg(target_os = "macos")]
     #[test]
     fn a_missing_screenshot_is_an_error_not_an_empty_screen() {
         assert!(
