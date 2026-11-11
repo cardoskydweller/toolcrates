@@ -1,0 +1,11 @@
+[package]
+name = "quietpipe"
+version.workspace = true
+edition.workspace = true
+description = "A panic hook that keeps stderr empty when the stdout reader closes the pipe"
+
+[dependencies]
+
+[[test]]
+name = "closed_pipe"
+harness = false

@@ -1,0 +1,7 @@
+[package]
+name = "since"
+version.workspace = true
+edition.workspace = true
+description = "Parse a time bound given on a command line into UTC epoch seconds"
+
+[dependencies]
