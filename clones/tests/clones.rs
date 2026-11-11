@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use toolcrates_clones as clones;
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -15,13 +16,24 @@ fn scratch() -> PathBuf {
 
 fn git(scratch: &Path, cwd: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
-        .args(["-c", "user.name=Ex-Ample", "-c", "user.email=ex@example.invalid", "-c", "init.defaultBranch=main"])
+        .args([
+            "-c",
+            "user.name=Ex-Ample",
+            "-c",
+            "user.email=ex@example.invalid",
+            "-c",
+            "init.defaultBranch=main",
+        ])
         .args(args)
         .current_dir(cwd)
         .env("GIT_CEILING_DIRECTORIES", scratch)
         .output()
         .unwrap();
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
@@ -42,7 +54,16 @@ fn discover_finds_clones_to_the_given_depth_and_not_inside_a_clone() {
     fs::create_dir_all(root.join("wt")).unwrap();
     fs::write(root.join("wt/.git"), "gitdir: elsewhere").unwrap();
 
-    let rel = |v: Vec<PathBuf>| v.into_iter().map(|p| p.strip_prefix(&root).unwrap().to_string_lossy().into_owned()).collect::<Vec<_>>();
+    let rel = |v: Vec<PathBuf>| {
+        v.into_iter()
+            .map(|p| {
+                p.strip_prefix(&root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect::<Vec<_>>()
+    };
     assert_eq!(rel(clones::discover(&root, 1)), ["a", "wt"]);
     assert_eq!(rel(clones::discover(&root, 2)), ["a", "b/c", "wt"]);
     assert_eq!(rel(clones::discover(&root, 3)), ["a", "b/c", "b/d/e", "wt"]);
@@ -64,7 +85,11 @@ fn fetch_all_fetches_each_clone_and_keeps_each_failure_message() {
     fs::create_dir(&root).unwrap();
     git(&s, &root, &["clone", "-q", "../origin.git", "good"]);
     git(&s, &root, &["init", "-q", "bad"]);
-    git(&s, &root.join("bad"), &["remote", "add", "origin", "../../missing.git"]);
+    git(
+        &s,
+        &root.join("bad"),
+        &["remote", "add", "origin", "../../missing.git"],
+    );
     git(&s, &seed, &["commit", "-q", "--allow-empty", "-m", "two"]);
     git(&s, &seed, &["push", "-q", "origin", "main"]);
 
@@ -73,18 +98,32 @@ fn fetch_all_fetches_each_clone_and_keeps_each_failure_message() {
     let seen = Mutex::new(Vec::new());
     let results = clones::fetch_all_with(&found, 8, |r| seen.lock().unwrap().push(r.path.clone()));
 
-    assert_eq!(results.iter().map(|r| &r.path).collect::<Vec<_>>(), [&root.join("bad"), &root.join("good")]);
+    assert_eq!(
+        results.iter().map(|r| &r.path).collect::<Vec<_>>(),
+        [&root.join("bad"), &root.join("good")]
+    );
     assert!(!results[0].ok);
     let msg = results[0].message.as_deref().unwrap();
-    assert!(msg.starts_with("fatal: ") && msg.contains("missing.git"), "{msg}");
+    assert!(
+        msg.starts_with("fatal: ") && msg.contains("missing.git"),
+        "{msg}"
+    );
     assert_eq!((results[1].ok, results[1].message.as_deref()), (true, None));
     let tip = git(&s, &seed, &["rev-parse", "HEAD"]);
-    assert_eq!(git(&s, &root.join("good"), &["rev-parse", "origin/main"]), tip, "the fetch brought commit two");
+    assert_eq!(
+        git(&s, &root.join("good"), &["rev-parse", "origin/main"]),
+        tip,
+        "the fetch brought commit two"
+    );
     let mut seen = seen.into_inner().unwrap();
     seen.sort();
     assert_eq!(seen, found, "on_done ran once per clone");
 
-    assert_eq!(clones::fetch_all(&found, 0), results, "zero jobs still runs one worker");
+    assert_eq!(
+        clones::fetch_all(&found, 0),
+        results,
+        "zero jobs still runs one worker"
+    );
     assert!(clones::fetch_all(&[], 4).is_empty());
     fs::remove_dir_all(&s).unwrap();
 }

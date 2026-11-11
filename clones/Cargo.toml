@@ -1,5 +1,5 @@
 [package]
-name = "clones"
+name = "toolcrates-clones"
 version.workspace = true
 edition.workspace = true
 description = "Find the git clones under a folder and fetch them in parallel"

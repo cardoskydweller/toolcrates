@@ -8,7 +8,10 @@ or RFC 3339 (2026-11-11T07:30:00Z)";
 
 /// The current time in UTC epoch seconds.
 pub fn now_utc() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).expect("the system clock is before 1970").as_secs() as i64
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("the system clock is before 1970")
+        .as_secs() as i64
 }
 
 /// Reads `s` as a duration back from `now_utc`, or as a date and time. A date or time without an offset
@@ -30,7 +33,12 @@ pub fn format(epoch: i64, offset_secs: i32) -> String {
 /// `YYYY-MM-DDTHH:MM:SSZ`, the form `az --start-time` and GitHub's `>=` filters take.
 pub fn format_iso_utc(epoch: i64) -> String {
     let (y, m, d, s) = parts(epoch);
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", s / 3600, s % 3600 / 60, s % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        s / 3600,
+        s % 3600 / 60,
+        s % 60
+    )
 }
 
 fn parts(local: i64) -> (i64, i64, i64, i64) {
@@ -60,7 +68,8 @@ fn datetime(t: &str, default_offset: i32) -> Option<i64> {
     eat(b, &mut i, b'-')?;
     let day = digits(b, &mut i, 2)?;
     let (mut hour, mut minute, mut second) = (0, 0, 0);
-    if matches!(b.get(i), Some(b' ' | b'T' | b't')) && b.get(i + 1).is_some_and(u8::is_ascii_digit) {
+    if matches!(b.get(i), Some(b' ' | b'T' | b't')) && b.get(i + 1).is_some_and(u8::is_ascii_digit)
+    {
         i += 1;
         hour = digits(b, &mut i, 2)?;
         eat(b, &mut i, b':')?;
@@ -80,10 +89,19 @@ fn datetime(t: &str, default_offset: i32) -> Option<i64> {
     }
     // Every byte read so far is ASCII, so `i` is a char boundary.
     let offset = offset(t[i..].trim_start(), default_offset)?;
-    if !(1..=12).contains(&month) || day < 1 || day > days_in_month(year, month) || hour > 23 || minute > 59 || second > 59 {
+    if !(1..=12).contains(&month)
+        || day < 1
+        || day > days_in_month(year, month)
+        || hour > 23
+        || minute > 59
+        || second > 59
+    {
         return None;
     }
-    Some(days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second - i64::from(offset))
+    Some(
+        days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second
+            - i64::from(offset),
+    )
 }
 
 fn offset(rest: &str, default: i32) -> Option<i32> {
@@ -111,7 +129,9 @@ fn offset(rest: &str, default: i32) -> Option<i32> {
 
 fn two(s: &str) -> Option<i32> {
     let mut i = 0;
-    digits(s.as_bytes(), &mut i, 2).filter(|_| i == s.len()).map(|n| n as i32)
+    digits(s.as_bytes(), &mut i, 2)
+        .filter(|_| i == s.len())
+        .map(|n| n as i32)
 }
 
 fn digits(b: &[u8], i: &mut usize, n: usize) -> Option<i64> {
@@ -228,9 +248,18 @@ mod tests {
         assert!(p("2026-04-30").is_ok());
         assert!(p("2026-04-31").is_err());
         assert!(p("2026-01-32").is_err());
-        assert_eq!(p("2024-03-01").unwrap() - p("2024-02-28").unwrap(), 2 * 86_400);
-        assert_eq!(format(p("2026-12-31 23:59").unwrap() + 60, 0), "2027-01-01 00:00");
-        assert_eq!(format(p("2024-02-28 23:30").unwrap() + 3600, 0), "2024-02-29 00:30");
+        assert_eq!(
+            p("2024-03-01").unwrap() - p("2024-02-28").unwrap(),
+            2 * 86_400
+        );
+        assert_eq!(
+            format(p("2026-12-31 23:59").unwrap() + 60, 0),
+            "2027-01-01 00:00"
+        );
+        assert_eq!(
+            format(p("2024-02-28 23:30").unwrap() + 3600, 0),
+            "2024-02-29 00:30"
+        );
     }
 
     #[test]
@@ -260,13 +289,34 @@ mod tests {
     #[test]
     fn bad_input_is_refused_with_the_accepted_forms() {
         for s in [
-            "", "yesterday", "5y", "h", "90", "99999999999999999w", "2026-1-1", "2026-13-01", "2026-00-10",
-            "2026-11-11T", "2026-11-11 24:00", "2026-11-11 09:60", "2026-11-11 09:30:60", "2026-11-11 09:30:15.",
-            "2026-11-11 09:30+25:00", "2026-11-11 09:30+0260", "2026-11-11 09:30+2", "2026-11-11 09:30 CAT",
-            "2026-11-11 09:30+0é0", "20261-11-11",
+            "",
+            "yesterday",
+            "5y",
+            "h",
+            "90",
+            "99999999999999999w",
+            "2026-1-1",
+            "2026-13-01",
+            "2026-00-10",
+            "2026-11-11T",
+            "2026-11-11 24:00",
+            "2026-11-11 09:60",
+            "2026-11-11 09:30:60",
+            "2026-11-11 09:30:15.",
+            "2026-11-11 09:30+25:00",
+            "2026-11-11 09:30+0260",
+            "2026-11-11 09:30+2",
+            "2026-11-11 09:30 CAT",
+            "2026-11-11 09:30+0é0",
+            "20261-11-11",
         ] {
             let err = p(s).unwrap_err();
-            assert!(err.contains("90s, 30m, 5h, 3d, 2w") && err.contains("RFC 3339") && err.contains("SAST"), "{s}: {err}");
+            assert!(
+                err.contains("90s, 30m, 5h, 3d, 2w")
+                    && err.contains("RFC 3339")
+                    && err.contains("SAST"),
+                "{s}: {err}"
+            );
         }
     }
 

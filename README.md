@@ -1,31 +1,33 @@
-# shared-crates
+# toolcrates
 
 This repository holds the code that two or more command-line tools use. It is a Cargo workspace. Each component is
 a small crate. A tool names only the crates that it uses. Do not copy a module from one tool into another tool. Add
 the module here as a crate, and make the tools depend on it.
 
+This repository is public, so the CI of a tool can fetch it with no token. Do not put client code or client names in
+it.
+
 The crates use the Rust standard library only. Edition 2024.
 
-| Crate | What it does |
-|---|---|
-| `since` | Reads a time bound from a command line and gives UTC epoch seconds. Formats epoch seconds back to text. |
-| `clones` | Finds the git clones below a folder. Fetches them in parallel. |
-| `quietpipe` | Installs the panic hook that keeps stderr empty when the reader of stdout closes the pipe. |
+| Crate (package) | Library name | Folder | What it does |
+|---|---|---|---|
+| `toolcrates-since` | `toolcrates_since` | `since/` | Reads a time bound from a command line and gives UTC epoch seconds. Formats epoch seconds back to text. |
+| `toolcrates-clones` | `toolcrates_clones` | `clones/` | Finds the git clones below a folder. Fetches them in parallel. |
 
 ## How a tool depends on a crate
 
 Add one line for each crate that the tool uses to the `[dependencies]` of the tool's `Cargo.toml`:
 
 ```toml
-since = { git = "https://github.com/cardoskydweller/shared-crates", tag = "v0.1.0" }
-clones = { git = "https://github.com/cardoskydweller/shared-crates", tag = "v0.1.0" }
-quietpipe = { git = "https://github.com/cardoskydweller/shared-crates", tag = "v0.1.0" }
+toolcrates-since = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.1.0" }
+toolcrates-clones = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.1.0" }
 ```
 
-Cargo finds the crate by its name in the workspace. Use a tag, not a branch. A tag does not move, so a build of the
-tool does not change when this repository changes.
+Cargo finds the crate by its package name in the workspace. In Rust code, use the library name
+(`toolcrates_since::parse`), or rename it once with `use toolcrates_since as since;`. Use a tag, not a branch. A tag
+does not move, so a build of the tool does not change when this repository changes.
 
-## since
+## toolcrates-since
 
 ```rust
 pub fn parse(s: &str, now_utc: i64, default_offset_secs: i32) -> Result<i64, String>
@@ -50,12 +52,14 @@ gives an error that names all the accepted forms.
 Example:
 
 ```rust
+use toolcrates_since as since;
+
 let start = since::parse(&arg, since::now_utc(), 7200)?;
 println!("changes since {}", since::format(start, 7200));
 let filter = format!("created:>={}", since::format_iso_utc(start));
 ```
 
-## clones
+## toolcrates-clones
 
 ```rust
 pub fn discover(root: &Path, max_depth: usize) -> Vec<PathBuf>
@@ -84,32 +88,11 @@ on a timeout, 125 when git does not start), stdout and trimmed stderr.
 Example:
 
 ```rust
+use toolcrates_clones as clones;
+
 let found = clones::discover(Path::new(&root), 1);
 for r in clones::fetch_all(&found, 12).iter().filter(|r| !r.ok) {
     eprintln!("{}: {}", r.path.display(), r.message.as_deref().unwrap_or(""));
-}
-```
-
-## quietpipe
-
-```rust
-pub fn install()
-```
-
-Rust starts a program with SIGPIPE ignored. Thus `tool | head` makes the next `println!` panic with "failed printing
-to stdout: Broken pipe", and the panic text goes to stderr. `install` wraps the current panic hook. The new hook prints
-nothing for a panic whose text has "failed printing to stdout". It sends all other panics to the previous hook. The
-panic still unwinds, so each `Drop` guard and each cleanup runs.
-
-Do not restore the default SIGPIPE action (`signal(13, …)`, `SIG_DFL`) instead. With the default action, the process
-stops before its cleanups run.
-
-Example (the first line of `main`):
-
-```rust
-fn main() {
-    quietpipe::install();
-    // ...
 }
 ```
 
@@ -117,50 +100,58 @@ fn main() {
 
 `cargo test --locked` on macOS (aarch64):
 
-```
+```text
 test tests::the_message_keeps_the_cause_not_the_last_advice_line ... ok
 test discover_finds_clones_to_the_given_depth_and_not_inside_a_clone ... ok
 test fetch_all_fetches_each_clone_and_keeps_each_failure_message ... ok
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.87s
-test with_the_hook_a_closed_pipe_is_silent_and_cleanups_run ... ok
-test without_the_hook_the_panic_shows ... ok
-test other_panics_still_print ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.71s
+test tests::leap_years_and_month_ends ... ok
 test tests::format_and_parse_round_trip_over_two_centuries ... ok
 test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
 ```
 
 `cargo zigbuild --release --locked --target x86_64-unknown-linux-musl` (the Linux build that toolship runs):
 
-```
-    Finished `release` profile [optimized] target(s) in 0.56s
+```text
+    Finished `release` profile [optimized] target(s) in 0.51s
 ```
 
 The tests check these points:
 
-- `since`: the epochs of five dates are equal to the epochs that `TZ=UTC date -j -f … +%s` gives. Each date from
-  1899-12-01 for 202 years goes through `format` and back through `parse` with no change. Leap years (2000, 2024
-  yes; 1900, 2023, 2100 no) and month ends are correct. Each bad input gives the error with the accepted forms.
-- `clones`: `discover` finds clones at depths 1, 2 and 3, and not inside a clone or a dot folder. `fetch_all` brings a
-  new commit from a local bare remote into one clone. For a clone with a missing remote, `fetch_all` keeps the
-  `fatal:` line. The tests make all repositories in their own temporary folder, with `GIT_CEILING_DIRECTORIES` set
-  to that folder.
-- `quietpipe`: the test binary runs itself again as a child that prints 100,000 lines into a pipe with no reader.
-  With `install`, stderr is empty, the exit code is 101, and a `Drop` guard runs. Without `install` (the control),
-  stderr has "failed printing to stdout". Another panic still prints.
+- `toolcrates-since`: the epochs of five dates are equal to the epochs that `TZ=UTC date -j -f … +%s` gives. Each
+  date from 1899-12-01 for 202 years goes through `format` and back through `parse` with no change. Leap years (2000,
+  2024 yes; 1900, 2023, 2100 no) and month ends are correct. Each bad input gives the error with the accepted forms.
+- `toolcrates-clones`: `discover` finds clones at depths 1, 2 and 3, and not inside a clone or a dot folder.
+  `fetch_all` brings a new commit from a local bare remote into one clone. For a clone with a missing remote,
+  `fetch_all` keeps the `fatal:` line. The tests make all repositories in their own temporary folder, with
+  `GIT_CEILING_DIRECTORIES` set to that folder.
 
 ## Extending
 
+To add a crate:
+
+1. Make a folder with the short name (for example `sha256/`).
+2. Name the package `toolcrates-<name>` in its `Cargo.toml`. Use `version.workspace = true` and
+   `edition.workspace = true`.
+3. Add the folder to `members` in the root `Cargo.toml`.
+4. Add a row to the table above, a section with the API and an example, and the test lines under **Verified**.
+5. Run `toolship scan` on each changed file before the push. Then push a new tag. Do not move an old tag.
+
+More crates are planned: `toolcrates-sha256`, `toolcrates-pidproof` and `toolcrates-ocr`.
+
+The closed-pipe panic hook is not a crate here. Each tool keeps its own copy, and toolship checks it.
+
 These items were not built on purpose:
 
-- `since` does not read time zone names other than `SAST`. It does not read words such as `yesterday` or `today`.
-  A bare number with no unit is an error, because `90` could mean seconds or a year. Add a form with a test in
-  `bad_input_is_refused_with_the_accepted_forms` or `every_date_and_time_form_reads_the_same_instant`.
-- `since` does not accept a leap second (`:60`).
-- `clones` does not filter by name. The caller filters the list from `discover`. `dc-grep` filters by a substring
-  of the folder name.
-- `clones` does not print a progress line. The caller prints it from `on_done`.
-- `clones` came from `dc-grep` (its `discover`, `run_git` and parallel fetch). Two changes: `discover` goes deeper
-  than one level when `max_depth` is more than 1, and the failure message keeps the `fatal:` and `error:` lines. On
-  2026-11-11, `dc-grep` kept only the last line of stderr. For a missing remote, that line was "and the repository
-  exists.", which does not tell the cause.
-- `dc-grep` and `dev` still have their own copies of this code. Moving them onto these crates is a separate task.
+- `toolcrates-since` does not read time zone names other than `SAST`. It does not read words such as `yesterday`
+  or `today`. A bare number with no unit is an error, because `90` could mean seconds or a year. To add a form, add
+  a test in `bad_input_is_refused_with_the_accepted_forms` or `every_date_and_time_form_reads_the_same_instant`.
+- `toolcrates-since` does not accept a leap second (`:60`).
+- `toolcrates-clones` does not filter by name. The caller filters the list from `discover`.
+- `toolcrates-clones` does not print a progress line. The caller prints it from `on_done`.
+- `toolcrates-clones` came from the clone search of an earlier private tool. Two things are different: `discover`
+  goes deeper than one level when `max_depth` is more than 1, and the failure message keeps the `fatal:` and `error:`
+  lines. The earlier tool kept only the last line of stderr. For a missing remote, that line was "and the repository
+  exists.", which does not give the cause.
+- The tools that have their own copies of this code still use them. Moving each tool onto these crates is a
+  separate task.

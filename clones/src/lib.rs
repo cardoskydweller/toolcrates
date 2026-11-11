@@ -49,7 +49,11 @@ pub fn fetch_all(clones: &[PathBuf], jobs: usize) -> Vec<FetchResult> {
 }
 
 /// `fetch_all`, calling `on_done` from a worker thread as each fetch ends (for a progress line on stderr).
-pub fn fetch_all_with(clones: &[PathBuf], jobs: usize, on_done: impl Fn(&FetchResult) + Sync) -> Vec<FetchResult> {
+pub fn fetch_all_with(
+    clones: &[PathBuf],
+    jobs: usize,
+    on_done: impl Fn(&FetchResult) + Sync,
+) -> Vec<FetchResult> {
     let next = AtomicUsize::new(0);
     let workers = jobs.max(1).min(clones.len().max(1));
     let mut done: Vec<(usize, FetchResult)> = thread::scope(|s| {
@@ -59,7 +63,9 @@ pub fn fetch_all_with(clones: &[PathBuf], jobs: usize, on_done: impl Fn(&FetchRe
                     let mut mine = Vec::new();
                     loop {
                         let i = next.fetch_add(1, Ordering::SeqCst);
-                        let Some(path) = clones.get(i) else { break mine };
+                        let Some(path) = clones.get(i) else {
+                            break mine;
+                        };
                         let result = fetch(path);
                         on_done(&result);
                         mine.push((i, result));
@@ -67,25 +73,42 @@ pub fn fetch_all_with(clones: &[PathBuf], jobs: usize, on_done: impl Fn(&FetchRe
                 })
             })
             .collect();
-        handles.into_iter().flat_map(|h| h.join().expect("a fetch worker panicked")).collect()
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("a fetch worker panicked"))
+            .collect()
     });
     done.sort_by_key(|(i, _)| *i);
     done.into_iter().map(|(_, r)| r).collect()
 }
 
 fn fetch(path: &Path) -> FetchResult {
-    let (rc, _, err) = run_git(path, &["fetch", "--all", "--prune", "--quiet"], FETCH_TIMEOUT);
+    let (rc, _, err) = run_git(
+        path,
+        &["fetch", "--all", "--prune", "--quiet"],
+        FETCH_TIMEOUT,
+    );
     let message = (rc != 0).then(|| failure_message(rc, &err));
-    FetchResult { path: path.to_path_buf(), ok: rc == 0, message }
+    FetchResult {
+        path: path.to_path_buf(),
+        ok: rc == 0,
+        message,
+    }
 }
 
 /// git's `fatal:` and `error:` lines joined with "; ". Without them, the last line of stderr.
 fn failure_message(rc: i32, err: &str) -> String {
-    let causes: Vec<&str> = err.lines().filter(|l| l.starts_with("fatal:") || l.starts_with("error:")).collect();
+    let causes: Vec<&str> = err
+        .lines()
+        .filter(|l| l.starts_with("fatal:") || l.starts_with("error:"))
+        .collect();
     if !causes.is_empty() {
         causes.join("; ")
     } else {
-        err.lines().rev().find(|l| !l.trim().is_empty()).map_or_else(|| format!("git fetch exited {rc}"), str::to_string)
+        err.lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .map_or_else(|| format!("git fetch exited {rc}"), str::to_string)
     }
 }
 
@@ -93,9 +116,17 @@ fn failure_message(rc: i32, err: &str) -> String {
 /// Returns the exit code (124 on a timeout, 125 when git cannot start), stdout, and trimmed stderr.
 pub fn run_git(repo: &Path, args: &[&str], timeout: Duration) -> (i32, Vec<u8>, String) {
     let mut cmd = Command::new("git");
-    cmd.arg("-C").arg(repo).arg("-c").arg("gc.auto=0").args(args);
-    cmd.env("GIT_TERMINAL_PROMPT", "0").env("GIT_ASKPASS", "/usr/bin/true").env("GIT_OPTIONAL_LOCKS", "0");
-    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.arg("-C")
+        .arg(repo)
+        .arg("-c")
+        .arg("gc.auto=0")
+        .args(args);
+    cmd.env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_ASKPASS", "/usr/bin/true")
+        .env("GIT_OPTIONAL_LOCKS", "0");
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => return (125, Vec::new(), e.to_string()),
@@ -126,7 +157,9 @@ pub fn run_git(repo: &Path, args: &[&str], timeout: Duration) -> (i32, Vec<u8>, 
         }
     };
     let out = out.join().unwrap_or_default();
-    let err = String::from_utf8_lossy(&err.join().unwrap_or_default()).trim().to_string();
+    let err = String::from_utf8_lossy(&err.join().unwrap_or_default())
+        .trim()
+        .to_string();
     match status {
         Some(s) => (s.code().unwrap_or(-1), out, err),
         None => (124, out, format!("timed out after {}s", timeout.as_secs())),
@@ -149,8 +182,14 @@ mod tests {
             "fatal: 'x/missing.git' does not appear to be a git repository; \
              fatal: Could not read from remote repository.; error: could not fetch origin"
         );
-        assert_eq!(failure_message(1, "warning: odd\nsomething else\n"), "something else");
+        assert_eq!(
+            failure_message(1, "warning: odd\nsomething else\n"),
+            "something else"
+        );
         assert_eq!(failure_message(1, ""), "git fetch exited 1");
-        assert_eq!(failure_message(124, "timed out after 300s"), "timed out after 300s");
+        assert_eq!(
+            failure_message(124, "timed out after 300s"),
+            "timed out after 300s"
+        );
     }
 }

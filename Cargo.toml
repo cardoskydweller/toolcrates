@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["since", "clones", "quietpipe"]
+members = ["since", "clones"]
 
 [workspace.package]
 version = "0.1.0"
