@@ -1,0 +1,9 @@
+[package]
+name = "toolcrates-pidproof"
+version.workspace = true
+edition.workspace = true
+description = "Facts about a pid read from the macOS kernel, and proof that a recorded pid is still the same process"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# proc_pidinfo, proc_listchildpids, proc_pidfdinfo and sysctl (libproc); macOS only.
+libc = "0.2.190"

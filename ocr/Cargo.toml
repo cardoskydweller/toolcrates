@@ -1,0 +1,15 @@
+[package]
+name = "toolcrates-ocr"
+version.workspace = true
+edition.workspace = true
+description = "Read the text on a PNG screenshot with Apple Vision; boxes normalised to the image, origin top-left"
+
+[dependencies]
+serde_json = "1.0.154"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Apple Vision's text recogniser, through the objc2 bindings (no helper process, no build script of ours).
+objc2 = "0.6.5"
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSURL", "NSArray", "NSDictionary", "NSEnumerator", "NSError", "NSObject"] }
+objc2-vision = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "VNRequest", "VNRecognizeTextRequest", "VNRequestHandler", "VNObservation", "VNTypes", "VNDefines"] }

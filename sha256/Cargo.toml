@@ -1,0 +1,7 @@
+[package]
+name = "toolcrates-sha256"
+version.workspace = true
+edition.workspace = true
+description = "SHA-256 of a byte slice as lowercase hex, with no dependencies"
+
+[dependencies]

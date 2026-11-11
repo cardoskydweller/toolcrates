@@ -7,21 +7,32 @@ the module here as a crate, and make the tools depend on it.
 This repository is public, so the CI of a tool can fetch it with no token. Do not put client code or client names in
 it.
 
-The crates use the Rust standard library only. Edition 2024.
+Edition 2024. `toolcrates-since`, `toolcrates-clones` and `toolcrates-sha256` use the Rust standard library only.
+`toolcrates-pidproof` uses `libc` on macOS. `toolcrates-ocr` uses `serde_json`, and the `objc2` crates on macOS.
+The section "Dependencies" gives each cost.
 
 | Crate (package) | Library name | Folder | What it does |
 |---|---|---|---|
 | `toolcrates-since` | `toolcrates_since` | `since/` | Reads a time bound from a command line and gives UTC epoch seconds. Formats epoch seconds back to text. |
 | `toolcrates-clones` | `toolcrates_clones` | `clones/` | Finds the git clones below a folder. Fetches them in parallel. |
+| `toolcrates-sha256` | `toolcrates_sha256` | `sha256/` | Gives the SHA-256 of bytes as hex. |
+| `toolcrates-pidproof` | `toolcrates_pidproof` | `pidproof/` | Reads facts about a pid from the macOS kernel. Proves that a recorded pid is still the same process. |
+| `toolcrates-ocr` | `toolcrates_ocr` | `ocr/` | Reads the text on a PNG screenshot with Apple Vision. |
 
 ## How a tool depends on a crate
 
 Add one line for each crate that the tool uses to the `[dependencies]` of the tool's `Cargo.toml`:
 
 ```toml
-toolcrates-since = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.1.0" }
-toolcrates-clones = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.1.0" }
+toolcrates-since = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.2.0" }
+toolcrates-clones = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.2.0" }
+toolcrates-sha256 = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.2.0" }
+toolcrates-pidproof = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.2.0" }
+toolcrates-ocr = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.2.0" }
 ```
+
+Tag `v0.1.0` has only `toolcrates-since` and `toolcrates-clones`. The code of these two crates is the same in
+`v0.2.0`.
 
 Cargo finds the crate by its package name in the workspace. In Rust code, use the library name
 (`toolcrates_since::parse`), or rename it once with `use toolcrates_since as since;`. Use a tag, not a branch. A tag
@@ -96,6 +107,117 @@ for r in clones::fetch_all(&found, 12).iter().filter(|r| !r.ok) {
 }
 ```
 
+## toolcrates-sha256
+
+```rust
+pub fn hex(data: &[u8]) -> String   // 64 lowercase hex digits
+```
+
+`hex` gives the SHA-256 (FIPS 180-4) of `data`. It has no dependencies. The code came from `src/sha256.rs` of the
+tool ledger (commit b8aa70b). The tool seatrun has the same code (commit 14db7ba).
+
+Example:
+
+```rust
+let sum = toolcrates_sha256::hex(&std::fs::read(&path)?);
+println!("{sum}  {}", path.display());
+```
+
+## toolcrates-pidproof
+
+```rust
+pub enum Proof { Same, Gone, Reused { now_started: u64 } }
+pub fn parse_lstart(s: &str) -> Option<u64>            // "Mon Oct 12 12:48:00 2026" (UTC) to epoch seconds
+pub fn lstart_utc(secs: u64) -> String                  // epoch seconds to the text that `ps -o lstart=` gives
+// macOS only:
+pub fn start_secs(pid: i32) -> Option<u64>
+pub fn prove(pid: i32, recorded: u64) -> Proof
+pub fn parent(pid: i32) -> Option<i32>
+pub fn cwd(pid: i32) -> Option<String>
+pub fn children(pid: i32) -> Vec<i32>
+pub fn args(pid: i32) -> Option<Vec<String>>
+pub fn stdout_path(pid: i32) -> Option<PathBuf>
+```
+
+A pid can go to a new process after the old process stops. To prove that a pid is the same process, record the pid
+and its start time. Later, `prove` reads the start time from the kernel again:
+
+- `Same`: the process is alive, and its start time is equal to the recorded time.
+- `Gone`: no process has the pid.
+- `Reused`: a different process has the pid. `now_started` is its start time.
+
+`parse_lstart` and `lstart_utc` read and write the start time as `LC_ALL=C TZ=UTC ps -o lstart=` gives it. Claude
+Code's process registry (`~/.claude/sessions/<pid>.json`) records `procStart` in this format.
+
+The kernel functions use libproc (`proc_pidinfo`, `proc_listchildpids`, `proc_pidfdinfo`) and `sysctl`
+(`KERN_PROCARGS2`). They exist only on macOS. On other targets the crate has only `Proof`, `parse_lstart` and
+`lstart_utc`, so a call to a kernel function does not compile there. The crate does not give a false answer on
+Linux.
+
+`cwd` gives the current folder. `children` gives the processes whose parent is `pid`. `args` gives the arguments of
+the process as it got them. `stdout_path` gives the file that the standard output of the process writes to, and
+`None` for a pipe or a terminal.
+
+The code came from `src/proc.rs` of the tool fleet (commit 81ff895) and `src/proc.rs` of the tool machina (commit
+da9a91b). machina had copied `start_secs`, `parse_lstart`, `prove` and their tests from fleet. The crate has the
+functions and the tests of the two files.
+
+Example:
+
+```rust
+use toolcrates_pidproof::{Proof, prove, start_secs};
+
+let start = start_secs(pid).ok_or("no such process")?;
+// ... later ...
+if prove(pid, start) != Proof::Same {
+    println!("process {pid} stopped");
+}
+```
+
+## toolcrates-ocr
+
+```rust
+pub struct Text { pub s: String, pub x: f64, pub y: f64, pub w: f64, pub h: f64 }   // cx(), cy()
+pub enum Level { Fast, Accurate }
+pub const DEFAULT_LEVEL: Level = Level::Fast;
+pub fn recognize(png: &Path, level: Level) -> Result<Vec<Text>, String>
+pub fn to_json(texts: &[Text]) -> String
+pub fn parse_json(s: &str) -> Result<Vec<Text>, String>
+```
+
+`recognize` reads the text on a PNG with the text recognizer of Apple Vision. It gives one `Text` for each line of
+text, from top to bottom, then from left to right. The box of each `Text` is a fraction of the image, with the origin
+at the top left. Vision has its origin at the bottom left, and `recognize` changes it.
+
+To tap a `Text`, multiply `cx()` and `cy()` by the screen size in points. The scale factor of the screenshot is not
+necessary.
+
+- Use `Level::Fast`. `Level::Accurate` compiles a detector on the first read by each new build of a binary. That
+  read took 61 s to 72 s on 2026-10-12. `Fast` read the test screen in 3.7 s on the first read, and in 0.5 s after.
+- `recognize` turns off language correction. Language correction changes an email address into words.
+- When the PNG does not exist, `recognize` gives the error "no screenshot at <path>", not an empty list.
+- On a target that is not macOS, `recognize` gives the error "reading the screen needs macOS (Apple Vision)". The
+  crate still compiles there.
+
+`to_json` and `parse_json` write and read a list of `Text` as JSON, for test fixtures.
+
+The crate calls Vision through the `objc2` bindings, which link the system frameworks. It has no build script and no
+helper process. The code came from `src/ocr.rs` of the tool simsignin (commit 32259ec). The tool dev had a copy for
+`Level::Fast` only (`src/ocr.rs`, commit 7f295ff).
+
+The test image `ocr/tests/fixtures/ocr-synthetic.png` holds only the text "example-login.test", "Welcome back", "Email
+address" and "Sign in". `ocr/tests/fixtures/ocr-synthetic.swift` draws it: `swift ocr-synthetic.swift <out.png>`.
+
+Example:
+
+```rust
+use toolcrates_ocr::{Level, recognize};
+
+let texts = recognize(Path::new("screen.png"), Level::Fast)?;
+let sign_in = texts.iter().find(|t| t.s == "Sign in").ok_or("no Sign in")?;
+let (x, y) = (sign_in.cx() * width_pt, sign_in.cy() * height_pt);
+```
+
 ## Verified 2026-11-11
 
 `cargo test --locked` on macOS (aarch64):
@@ -126,20 +248,78 @@ The tests check these points:
   `fetch_all` keeps the `fatal:` line. The tests make all repositories in their own temporary folder, with
   `GIT_CEILING_DIRECTORIES` set to that folder.
 
+### The crates of v0.2.0
+
+`cargo test --workspace --locked` on macOS (aarch64). The tests of since and clones also ran, with the same result
+as above:
+
+```text
+test tests::a_missing_screenshot_is_an_error_not_an_empty_screen ... ok
+test tests::json_round_trips ... ok
+test tests::vision_reads_the_synthetic_screen_with_a_top_left_origin ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
+test kernel::tests::a_pid_with_no_process_is_gone ... ok
+test tests::lstart_reads_and_writes_the_registrys_format ... ok
+test kernel::tests::our_parent_and_cwd_are_readable ... ok
+test kernel::tests::our_own_start_matches_what_ps_prints ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test tests::the_standards_vectors ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+```
+
+`cargo zigbuild --release --locked --workspace --target x86_64-unknown-linux-musl`:
+
+```text
+    Finished `release` profile [optimized] target(s) in 3.56s
+```
+
+A separate crate depended on the three crates by `path`, called one function of each, and ran:
+
+```text
+sha256(abc) = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+pid 58960 started Wed Nov 11 11:31:10 2026: Same
+ocr: ["example-login.test", "Welcome back", "Email address", "Sign in"]
+```
+
+The tests check these points:
+
+- `toolcrates-sha256`: four hashes are equal to the vectors of the standard. The inputs are the empty input, `abc`,
+  a 56-byte input and one million `a`. For the 56-byte input, the pad goes into a second block.
+- `toolcrates-pidproof`: two real registry entries read to the correct epoch, and back to the same text. A day with
+  one digit reads with one or two spaces. Five bad inputs give `None`. The start time of the test process from the
+  kernel is equal to the start time that `ps` gives. `prove` gives `Same` for that time and `Reused` for one second
+  before it. Pid 0, -1 and a pid above the macOS maximum give `None` or `Gone`. `parent` is equal to `getppid()`,
+  and `cwd` is the current folder.
+- `toolcrates-ocr`: Vision reads the test image. "Email address" and "Sign in" are at most 8 points from where the
+  Swift script drew them. "Sign in" is in the horizontal center, and the list ends with "Sign in". A missing file is
+  an error. JSON goes through `to_json` and `parse_json` with no change.
+
 ## Extending
 
 To add a crate:
 
-1. Make a folder with the short name (for example `sha256/`).
+1. Make a folder with the short name (for example `pidproof/`).
 2. Name the package `toolcrates-<name>` in its `Cargo.toml`. Use `version.workspace = true` and
    `edition.workspace = true`.
 3. Add the folder to `members` in the root `Cargo.toml`.
 4. Add a row to the table above, a section with the API and an example, and the test lines under **Verified**.
 5. Run `toolship scan` on each changed file before the push. Then push a new tag. Do not move an old tag.
 
-More crates are planned: `toolcrates-sha256`, `toolcrates-pidproof` and `toolcrates-ocr`.
+Add a crate when a second tool needs the code. Do not add client code or client names. Code for one client goes in
+a private repository.
 
-The closed-pipe panic hook is not a crate here. Each tool keeps its own copy, and toolship checks it.
+The closed-pipe panic hook is not a crate here. It is about three lines. Each tool keeps its own copy, and toolship
+checks it before a ship (owner ruling, 2026-11-11).
+
+### Dependencies
+
+`cargo tree -p <crate> -e normal` on 2026-11-11:
+
+- `toolcrates-sha256`: none.
+- `toolcrates-pidproof`: `libc` 0.2.191, on macOS only. On Linux: none.
+- `toolcrates-ocr`: `serde_json` 1.0.154 (with `itoa`, `memchr`, `serde_core`, `zmij`). On macOS also `objc2`,
+  `objc2-encode`, `objc2-core-foundation`, `objc2-foundation`, `objc2-vision` and `bitflags`. These are the same
+  crates that simsignin and dev use.
 
 These items were not built on purpose:
 
@@ -153,5 +333,11 @@ These items were not built on purpose:
   goes deeper than one level when `max_depth` is more than 1, and the failure message keeps the `fatal:` and `error:`
   lines. The earlier tool kept only the last line of stderr. For a missing remote, that line was "and the repository
   exists.", which does not give the cause.
+- `toolcrates-pidproof` has no kernel functions for Linux. The tools that use them build for macOS only. A function
+  that gives `None` on Linux would make `prove` say `Gone` for a live process.
+- `toolcrates-ocr` has no recognizer for Linux. `recognize` gives an error there.
+- `toolcrates-ocr` does not keep the copy of dev. That copy had `Level::Fast` only, no check for a missing file, and
+  a `parse_json` that stopped the program on bad JSON. dev calls `recognize` with `Level::Fast` and reads the
+  `Result`.
 - The tools that have their own copies of this code still use them. Moving each tool onto these crates is a
   separate task.
