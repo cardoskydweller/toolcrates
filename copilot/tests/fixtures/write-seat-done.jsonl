@@ -1,0 +1,3 @@
+{"type":"session.start","data":{"sessionId":"00000000-0000-4000-8000-000000000002","selectedModel":"auto","reasoningEffort":null,"sessionLimits":{"maxAiCredits":60}}}
+{"type":"session.usage_checkpoint","data":{"totalNanoAiu":17394681500,"totalPremiumRequests":1}}
+{"type":"result","sessionId":"00000000-0000-4000-8000-000000000002","exitCode":0,"usage":{"premiumRequests":1,"totalApiDurationMs":178378,"sessionDurationMs":238886,"codeChanges":{"linesAdded":83,"linesRemoved":7,"filesModified":[]}}}

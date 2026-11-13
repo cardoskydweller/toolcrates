@@ -1,0 +1,8 @@
+[package]
+name = "toolcrates-copilot"
+version.workspace = true
+edition.workspace = true
+description = "Read what `copilot -p --output-format json` and its usage file leave: the review, the tools, the session, the credits and the stop reason"
+
+[dependencies]
+serde_json = "1.0.154"

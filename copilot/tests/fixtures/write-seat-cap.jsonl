@@ -1,0 +1,7 @@
+{"type":"session.start","data":{"sessionId":"00000000-0000-4000-8000-000000000001","selectedModel":"claude-opus-5.5","reasoningEffort":"high","sessionLimits":{"maxAiCredits":100}}}
+{"type":"session.info","data":{"infoType":"session_limits","message":"Session limits: 55.58/100 AI credits used."}}
+{"type":"session.info","data":{"infoType":"session_limits","message":"Session limits: 85.45/100 AI credits used."}}
+{"type":"session.info","data":{"infoType":"session_limits","message":"Session limits: 94.47/100 AI credits used. If this session continues, the next model call is final; tools will be disabled."}}
+{"type":"session.info","data":{"infoType":"session_limits","message":"Session limits: 98.9/100 AI credits used. If this session continues, the next model call is final; tools will be disabled."}}
+{"type":"session.usage_checkpoint","data":{"totalNanoAiu":98902120000,"totalPremiumRequests":15}}
+{"type":"result","sessionId":"00000000-0000-4000-8000-000000000001","exitCode":0,"usage":{"premiumRequests":15,"totalApiDurationMs":181091,"sessionDurationMs":189925,"codeChanges":{"linesAdded":110,"linesRemoved":45,"filesModified":[]}}}

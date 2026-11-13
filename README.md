@@ -8,8 +8,8 @@ This repository is public, so the CI of a tool can fetch it with no token. Do no
 it.
 
 Edition 2024. `toolcrates-since`, `toolcrates-clones` and `toolcrates-sha256` use the Rust standard library only.
-`toolcrates-pidproof` uses `libc` on macOS. `toolcrates-ocr` uses `serde_json`, and the `objc2` crates on macOS.
-The section "Dependencies" gives each cost.
+`toolcrates-pidproof` uses `libc` on macOS. `toolcrates-ocr` and `toolcrates-copilot` use `serde_json`.
+`toolcrates-ocr` also uses the `objc2` crates on macOS. The section "Dependencies" gives each cost.
 
 | Crate (package) | Library name | Folder | What it does |
 |---|---|---|---|
@@ -18,21 +18,24 @@ The section "Dependencies" gives each cost.
 | `toolcrates-sha256` | `toolcrates_sha256` | `sha256/` | Gives the SHA-256 of bytes as hex. |
 | `toolcrates-pidproof` | `toolcrates_pidproof` | `pidproof/` | Reads facts about a pid from the macOS kernel. Proves that a recorded pid is still the same process. |
 | `toolcrates-ocr` | `toolcrates_ocr` | `ocr/` | Reads the text on a PNG screenshot with Apple Vision. |
+| `toolcrates-copilot` | `toolcrates_copilot` | `copilot/` | Reads the events and the usage file of a `copilot -p` run: the review, the tools, the session, the credits and the stop reason. |
 
 ## How a tool depends on a crate
 
 Add one line for each crate that the tool uses to the `[dependencies]` of the tool's `Cargo.toml`:
 
 ```toml
-toolcrates-since = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.2.0" }
-toolcrates-clones = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.2.0" }
-toolcrates-sha256 = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.2.0" }
-toolcrates-pidproof = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.2.0" }
-toolcrates-ocr = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.2.0" }
+toolcrates-since = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.3.0" }
+toolcrates-clones = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.3.0" }
+toolcrates-sha256 = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.3.0" }
+toolcrates-pidproof = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.3.0" }
+toolcrates-ocr = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.3.0" }
+toolcrates-copilot = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.3.0" }
 ```
 
-Tag `v0.1.0` has only `toolcrates-since` and `toolcrates-clones`. The code of these two crates is the same in
-`v0.2.0`.
+Tag `v0.1.0` has only `toolcrates-since` and `toolcrates-clones`. Tag `v0.2.0` adds `toolcrates-sha256`,
+`toolcrates-pidproof` and `toolcrates-ocr`. Tag `v0.3.0` adds `toolcrates-copilot`. The code of the older crates is
+the same in each tag.
 
 Cargo finds the crate by its package name in the workspace. In Rust code, use the library name
 (`toolcrates_since::parse`), or rename it once with `use toolcrates_since as since;`. Use a tag, not a branch. A tag
@@ -218,6 +221,67 @@ let sign_in = texts.iter().find(|t| t.s == "Sign in").ok_or("no Sign in")?;
 let (x, y) = (sign_in.cx() * width_pt, sign_in.cy() * height_pt);
 ```
 
+## toolcrates-copilot
+
+```rust
+pub struct Events {
+    pub review: Option<String>, pub disabled: Option<String>, pub tools: BTreeMap<String, usize>,
+    pub sandbox_true: usize, pub sandbox_false: usize,
+    pub session_id: Option<String>, pub cap: Option<u64>, pub limits_final: bool,
+    pub exit_code: Option<i64>, pub credits: Option<f64>,
+}
+pub enum Stop { Done, Cap, Error, Killed }          // as_str(): "done", "cap", "error", "killed"
+pub fn events(text: &str) -> Events                 // stdout of `copilot -p --output-format json`
+impl Events { pub fn stop(&self, used: Option<f64>) -> Stop }
+pub fn usage_credits(usage_json: &str) -> Option<f64>   // the file of --usage-output-file
+pub fn json_lines(text: &str) -> impl Iterator<Item = serde_json::Value> + '_
+```
+
+`events` reads the lines of stdout that are JSON. It skips any other line. It gives:
+
+- `review`: the last `assistant.message` that has text and no tool request. A message with tool requests says what
+  the seat reads next, so it is not the review.
+- `disabled`: the `Disabled tools: …` line. `tools`: each tool that ran, with its count. `sandbox_true` and
+  `sandbox_false`: how many tool results say `sandboxApplied` true and false. Copilot writes it as a string or as a
+  boolean, and `events` reads both.
+- `session_id` and `cap` from `session.start` (`sessionLimits.maxAiCredits`). When the run has no `session.start`,
+  `session_id` comes from the `result` event.
+- `limits_final`: the last `Session limits:` message says that the next model call is final.
+- `exit_code`: the `exitCode` of the `result` event. It is `None` when the run has no `result` event.
+- `credits`: the AI credits at the last `session.usage_checkpoint`.
+
+`stop` gives the reason that the run ended. It checks in the order that `gopola weight` uses:
+
+1. No `result` event: `Killed`.
+2. `limits_final` is true, or the credits used are at or over the cap: `Cap`.
+3. The exit code is not 0: `Error`.
+4. Else `Done`.
+
+`used` is the credits from the usage file. When it is `None`, `stop` uses `credits`.
+
+`usage_credits` gives `totalNanoAiu` of the usage file divided by 10⁹. The help of the CLI does not define the unit,
+so this number is an estimate. A seat that stops at its cap exits with code 0, so only `stop` shows that it stopped
+there.
+
+The code came from `src/parse.rs` of the tool seatrun (`copilot_events` and `json_lines`, commit cdccd29). The
+fields from `session_id` on are new: the tool copseat needs them.
+
+Example:
+
+```rust
+use toolcrates_copilot::{Stop, events, usage_credits};
+
+let ev = events(&std::fs::read_to_string("out.jsonl")?);
+let used = usage_credits(&std::fs::read_to_string("usage.json")?);
+if ev.stop(used) == Stop::Cap {
+    println!("session {:?} stopped at its cap", ev.session_id);
+}
+```
+
+The fixtures hold real runs, with the session id replaced and the paths removed. `copilot-events.jsonl` is a
+read-only review seat (from seatrun). `write-seat-cap.jsonl` is a write seat that stopped at a cap of 100 credits.
+`write-seat-done.jsonl` is a write seat that ended at 17.4 of 60 credits.
+
 ## Verified 2026-11-11
 
 `cargo test --locked` on macOS (aarch64):
@@ -294,6 +358,36 @@ The tests check these points:
   Swift script drew them. "Sign in" is in the horizontal center, and the list ends with "Sign in". A missing file is
   an error. JSON goes through `to_json` and `parse_json` with no change.
 
+### The crate of v0.3.0 (verified 2026-11-13)
+
+`cargo test --workspace --locked` on macOS (aarch64). The tests of the older crates also ran, with the same result as
+above:
+
+```text
+test tests::the_credits_of_the_usage_file_decide_when_they_reach_the_cap ... ok
+test tests::a_run_that_finished_under_its_cap_is_done ... ok
+test tests::a_run_with_no_result_event_was_killed_and_a_failed_exit_is_an_error ... ok
+test tests::a_run_stopped_at_its_cap_gives_the_session_the_cap_the_credits_and_stop_cap ... ok
+test tests::the_usage_file_gives_credits_as_nano_aiu_over_a_billion ... ok
+test tests::events_give_the_review_the_disabled_tools_the_tools_and_the_sandbox ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+```
+
+`cargo zigbuild --release --locked --workspace --target x86_64-unknown-linux-musl`:
+
+```text
+    Finished `release` profile [optimized] target(s) in 3.10s
+```
+
+The tests check these points:
+
+- `toolcrates-copilot`: a real review seat gives the same review, disabled tools, tool counts and sandbox counts as
+  before the code moved from seatrun. A write seat that stopped at a cap of 100 credits gives its
+  session, the cap, 98.90212 credits and the stop reason `Cap`. A write seat that ended at 17.4 of 60 credits is
+  `Done`. When the usage file shows the cap, and the events have no "next model call is final" line, the reason is
+  `Cap`. A run with no `result` event is `Killed`, and a failed exit code is `Error`. The usage file gives
+  `totalNanoAiu` divided by 10⁹, and bad JSON gives `None`.
+
 ## Extending
 
 To add a crate:
@@ -320,6 +414,7 @@ checks it before a ship (owner ruling, 2026-11-11).
 - `toolcrates-ocr`: `serde_json` 1.0.154 (with `itoa`, `memchr`, `serde_core`, `zmij`). On macOS also `objc2`,
   `objc2-encode`, `objc2-core-foundation`, `objc2-foundation`, `objc2-vision` and `bitflags`. These are the same
   crates that simsignin and dev use.
+- `toolcrates-copilot`: `serde_json` 1.0.154 (with `itoa`, `memchr`, `serde_core`, `zmij`). Nothing else.
 
 These items were not built on purpose:
 
@@ -339,5 +434,9 @@ These items were not built on purpose:
 - `toolcrates-ocr` does not keep the copy of dev. That copy had `Level::Fast` only, no check for a missing file, and
   a `parse_json` that stopped the program on bad JSON. dev calls `recognize` with `Level::Fast` and reads the
   `Result`.
+- `toolcrates-copilot` does not read the session files that Copilot keeps on disk. `gopola weight` reads those. The
+  crate reads only what `copilot -p` writes to stdout and to its usage file.
+- `toolcrates-copilot` does not read the stdout of a sealed review seat further than `review`, `disabled`, `tools` and
+  the sandbox counts. The proof of that seat stays in seatrun.
 - The tools that have their own copies of this code still use them. Moving each tool onto these crates is a
   separate task.

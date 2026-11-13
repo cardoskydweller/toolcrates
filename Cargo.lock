@@ -156,11 +156,18 @@ dependencies = [
 
 [[package]]
 name = "toolcrates-clones"
-version = "0.2.0"
+version = "0.3.0"
+
+[[package]]
+name = "toolcrates-copilot"
+version = "0.3.0"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "toolcrates-ocr"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "objc2",
  "objc2-core-foundation",
@@ -171,18 +178,18 @@ dependencies = [
 
 [[package]]
 name = "toolcrates-pidproof"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "toolcrates-sha256"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "toolcrates-since"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "unicode-ident"
