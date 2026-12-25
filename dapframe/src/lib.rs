@@ -178,7 +178,17 @@ mod tests {
             b"Content-Length: 999999999999999999999999\r\n\r\n",
             "too large",
         );
-        refused(&[b'a'; MAX_HEADER_LINE + 1], "longer than");
+        let mut endless = &[b'a'; 20_000][..];
+        assert!(
+            read_frame(&mut endless)
+                .unwrap_err()
+                .contains("longer than")
+        );
+        assert_eq!(
+            endless.len(),
+            20_000 - MAX_HEADER_LINE - 1,
+            "the rest was not read"
+        );
         refused(
             "a: b\r\n".repeat(MAX_HEADERS + 1).as_bytes(),
             "more than 32 header lines",
