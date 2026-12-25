@@ -184,6 +184,13 @@ mod tests {
 
     #[test]
     fn a_run_of_shaping_characters_is_written() {
+        for second in ['\u{fe0f}', '\u{fe0e}', '\u{200c}', '\u{ad}'] {
+            let escape = second.escape_unicode();
+            assert_eq!(
+                text(&format!("❤\u{fe0f}{second}")),
+                format!("❤\u{fe0f}{escape}")
+            );
+        }
         assert_eq!(
             text("é\u{200d}\u{200d}\u{200c}b"),
             "é\u{200d}\\u{200d}\\u{200c}b"
