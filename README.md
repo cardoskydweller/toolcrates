@@ -335,7 +335,7 @@ println!("{}", escape::json(&serde_json::to_string_pretty(&report)?));
 
 The set and the rule for joiners came from `src/transcript.rs` of the tool gopola (commit ea5e0e6). `text_cut` came
 from `src/out.rs` of the tool dapprobe (commit fc3da57). The other copies were in machina (`src/shown.rs`, commit
-9ebd4f8), dartvm (`src/out.rs`) and lumenctl (`src/table.rs`). The copies were not the same. The table gives each
+9ebd4f8), dartvm (now isolens, `src/out.rs`) and lumenctl (`src/table.rs`). The copies were not the same. The table gives each
 difference and the choice of the crate:
 
 | Difference | The copies | The crate |
@@ -348,7 +348,8 @@ difference and the choice of the crate:
 | Characters above U+FFFF in JSON | gopola: a surrogate pair. dapprobe and dartvm: their sets have no such character. | A surrogate pair. JSON has no other escape for them. |
 | Pretty JSON | No copy had it. machina and lumenctl print pretty JSON with no escape. | The newlines and tabs between the tokens stay. |
 
-When a tool moves to the crate, its tests that expect `\u{a}`, U+FFFD or the smaller set need the new text.
+When a tool moves to the crate, its tests that expect `\u{a}`, U+FFFD or the smaller set need the new text. For one
+input, machina, dapprobe, dartvm and lumenctl then show less: one joiner after a letter that is not ASCII stays.
 
 ## toolcrates-dapframe
 
@@ -369,8 +370,8 @@ two messages. It refuses these streams:
 - `Content-Length` is not there, is not a number, or is there two times with different values.
 - `Content-Length` is more than `MAX_BODY`. `read_frame` refuses it before it takes memory for the body.
 
-After an error, stop. The reader does not know its position in the stream. The text of an error is safe to print: the crate sends
-the text from the stream through `toolcrates_escape::text_cut`.
+After an error, stop. The reader does not know its position in the stream. The text of an error is safe to print: the
+crate sends the text from the stream through `toolcrates_escape::text_cut`.
 
 `write_frame` writes the header and the body with one call, then it flushes. When two threads write to the same
 stream, use a lock.
@@ -609,7 +610,8 @@ These items were not built on purpose:
 - `toolcrates-escape` has no function that gives U+FFFD in place of an escape. An escape tells the reader more.
 - `toolcrates-escape` has no option to escape each joiner. One rule for all tools is easier to test.
 - `toolcrates-escape` does not find letters that look the same, such as a Cyrillic and a Latin "a". It also does not
-  remove all hidden data: one selector or soft hyphen after a letter stays.
+  remove all hidden data. One selector or soft hyphen after a letter stays, and one joiner after a letter that is not
+  ASCII stays.
 - `toolcrates-escape` has no print macro. Each tool keeps its own.
 - `toolcrates-dapframe` does not parse the JSON, count `seq` numbers or start an adapter. dapprobe does that.
 - `toolcrates-dapframe` has no async reader. The tools that use it have threads.
