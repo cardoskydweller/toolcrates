@@ -34,7 +34,7 @@ pub fn json(json_text: &str) -> String {
 }
 
 /// A character that drives a terminal, breaks a line or hides text, wherever it stands: a control character, a line or
-/// paragraph separator, an annotation mark (U+FFF9–FFFB), or a Default_Ignorable_Code_Point (Unicode 16.0.0), which
+/// paragraph separator, an annotation mark (U+FFF9–FFFB), or a Default_Ignorable_Code_Point (Unicode 17.0.0), which
 /// includes every bidi control. The five that `marked` judges by their place are not here: U+00AD, U+200C, U+200D,
 /// U+FE0E and U+FE0F.
 fn hidden(c: char) -> bool {
@@ -49,19 +49,19 @@ fn hidden(c: char) -> bool {
 /// meaning. A joiner (U+200C, U+200D) shapes emoji sequences and Persian and Indic words, U+FE0E and U+FE0F pick the
 /// form of an emoji, and a soft hyphen (U+00AD) marks where a word may break, so one of them alone stays.
 /// - One that directly follows another of them, or a selector U+FE00–FE0D, is written: a run carries hidden data. A
-///   U+200D after a U+FE0E or U+FE0F that stayed is a real emoji sequence, and stays.
+///   U+200D after a U+FE0E or U+FE0F is a real emoji sequence, and stays.
 /// - A joiner with nothing to join is written: at the start, or after an ASCII character, a blank (U+2800, the braille
 ///   blank, too) or a character that was written.
 fn marked(s: &str) -> impl Iterator<Item = (char, bool)> + '_ {
-    let (mut after_shaping, mut after_kept_selector, mut nothing_to_join) = (false, false, true);
+    let (mut after_shaping, mut after_emoji_form, mut nothing_to_join) = (false, false, true);
     s.chars().map(move |c| {
         let joiner = matches!(c, '\u{200c}' | '\u{200d}');
         let shaping = joiner || matches!(c, '\u{ad}' | '\u{fe00}'..='\u{fe0f}');
         let written = hidden(c)
             || (joiner && nothing_to_join)
-            || (shaping && after_shaping && !(c == '\u{200d}' && after_kept_selector));
+            || (shaping && after_shaping && !(c == '\u{200d}' && after_emoji_form));
         after_shaping = shaping;
-        after_kept_selector = matches!(c, '\u{fe0e}' | '\u{fe0f}') && !written;
+        after_emoji_form = matches!(c, '\u{fe0e}' | '\u{fe0f}');
         nothing_to_join = written || c.is_ascii() || c.is_whitespace() || c == '\u{2800}';
         (c, written)
     })
@@ -110,7 +110,7 @@ mod tests {
         );
     }
 
-    /// The count comes from Unicode's own tables through perl, not from this file: README, "Verified 2026-12-25".
+    /// The count comes from Unicode's DerivedCoreProperties.txt, not from this file: README, "The crates of v0.4.0".
     #[test]
     fn the_hidden_set_is_the_one_that_unicode_gives() {
         assert_eq!(
