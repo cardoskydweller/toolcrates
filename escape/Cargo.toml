@@ -1,0 +1,10 @@
+[package]
+name = "toolcrates-escape"
+version.workspace = true
+edition.workspace = true
+description = "Write the characters that drive a terminal or hide text as visible escapes, in text and in JSON"
+
+[dependencies]
+
+[dev-dependencies]
+serde_json = "1.0.154"

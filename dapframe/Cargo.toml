@@ -1,0 +1,8 @@
+[package]
+name = "toolcrates-dapframe"
+version.workspace = true
+edition.workspace = true
+description = "Read and write the Content-Length framed messages of the Debug Adapter Protocol"
+
+[dependencies]
+toolcrates-escape = { path = "../escape" }
