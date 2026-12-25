@@ -7,9 +7,11 @@ the module here as a crate, and make the tools depend on it.
 This repository is public, so the CI of a tool can fetch it with no token. Do not put client code or client names in
 it.
 
-Edition 2024. `toolcrates-since`, `toolcrates-clones` and `toolcrates-sha256` use the Rust standard library only.
-`toolcrates-pidproof` uses `libc` on macOS. `toolcrates-ocr` and `toolcrates-copilot` use `serde_json`.
-`toolcrates-ocr` also uses the `objc2` crates on macOS. The section "Dependencies" gives each cost.
+Edition 2024. `toolcrates-since`, `toolcrates-clones`, `toolcrates-sha256` and `toolcrates-escape` use the Rust
+standard library only. `toolcrates-pidproof` uses `libc` on macOS. `toolcrates-ocr` and `toolcrates-copilot` use
+`serde_json`. `toolcrates-ocr` also uses the `objc2` crates on macOS.
+
+`toolcrates-dapframe` uses `toolcrates-escape`. The section "Dependencies" gives each cost.
 
 | Crate (package) | Library name | Folder | What it does |
 |---|---|---|---|
@@ -19,23 +21,27 @@ Edition 2024. `toolcrates-since`, `toolcrates-clones` and `toolcrates-sha256` us
 | `toolcrates-pidproof` | `toolcrates_pidproof` | `pidproof/` | Reads facts about a pid from the macOS kernel. Proves that a recorded pid is still the same process. |
 | `toolcrates-ocr` | `toolcrates_ocr` | `ocr/` | Reads the text on a PNG screenshot with Apple Vision. |
 | `toolcrates-copilot` | `toolcrates_copilot` | `copilot/` | Reads the events and the usage file of a `copilot -p` run: the review, the tools, the session, the credits and the stop reason. |
+| `toolcrates-escape` | `toolcrates_escape` | `escape/` | Writes the characters that drive a terminal or hide text as visible escapes, in text and in JSON. |
+| `toolcrates-dapframe` | `toolcrates_dapframe` | `dapframe/` | Reads and writes the `Content-Length` messages of the Debug Adapter Protocol (DAP). |
 
 ## How a tool depends on a crate
 
 Add one line for each crate that the tool uses to the `[dependencies]` of the tool's `Cargo.toml`:
 
 ```toml
-toolcrates-since = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.3.0" }
-toolcrates-clones = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.3.0" }
-toolcrates-sha256 = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.3.0" }
-toolcrates-pidproof = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.3.0" }
-toolcrates-ocr = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.3.0" }
-toolcrates-copilot = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.3.0" }
+toolcrates-since = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.4.0" }
+toolcrates-clones = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.4.0" }
+toolcrates-sha256 = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.4.0" }
+toolcrates-pidproof = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.4.0" }
+toolcrates-ocr = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.4.0" }
+toolcrates-copilot = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.4.0" }
+toolcrates-escape = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.4.0" }
+toolcrates-dapframe = { git = "https://github.com/cardoskydweller/toolcrates", tag = "v0.4.0" }
 ```
 
 Tag `v0.1.0` has only `toolcrates-since` and `toolcrates-clones`. Tag `v0.2.0` adds `toolcrates-sha256`,
-`toolcrates-pidproof` and `toolcrates-ocr`. Tag `v0.3.0` adds `toolcrates-copilot`. The code of the older crates is
-the same in each tag.
+`toolcrates-pidproof` and `toolcrates-ocr`. Tag `v0.3.0` adds `toolcrates-copilot`. Tag `v0.4.0` adds
+`toolcrates-escape` and `toolcrates-dapframe`. The code of the older crates is the same in each tag.
 
 Cargo finds the crate by its package name in the workspace. In Rust code, use the library name
 (`toolcrates_since::parse`), or rename it once with `use toolcrates_since as since;`. Use a tag, not a branch. A tag
@@ -282,6 +288,120 @@ The fixtures hold real runs, with the session id replaced and the paths removed.
 read-only review seat (from seatrun). `write-seat-cap.jsonl` is a write seat that stopped at a cap of 100 credits.
 `write-seat-done.jsonl` is a write seat that ended at 17.4 of 60 credits.
 
+## toolcrates-escape
+
+```rust
+pub fn text(s: &str) -> String                    // one line: \n, \t, \u{1b}, \u{202e}
+pub fn lines(s: &str) -> String                   // the same, but newlines and tabs stay
+pub fn text_cut(s: &str, max: usize) -> String    // text, cut to max characters: "abcd…(+2 chars)"
+pub fn json(json_text: &str) -> String            // JSON text with \uXXXX escapes
+```
+
+Text that a tool did not write can hold an escape sequence. Such a sequence can move the cursor, clear the screen or
+set the window title. Other characters change the order of a line or hide a part of it. Send each such text through
+one of these functions before you print it.
+
+These characters always become escapes:
+
+- The control characters: C0 (with ESC, newline and tab), DEL and C1.
+- The bidi controls, the zero-width space, the byte order mark and the tag characters. These are in the Unicode
+  property `Default_Ignorable_Code_Point`, and the crate has all of that property except the five characters below.
+- The line separator (U+2028), the paragraph separator (U+2029) and the annotation marks (U+FFF9 to U+FFFB).
+
+Five invisible characters have a function in normal text: the joiners U+200C and U+200D, the emoji selectors U+FE0E
+and U+FE0F, and the soft hyphen U+00AD. One of them alone stays, so a family emoji and a Persian word stay correct.
+They become escapes in these conditions:
+
+- The character comes directly after a different one of the five, after the same one, or after a selector U+FE00 to
+  U+FE0D. A run of them can carry hidden data. U+200D after an emoji selector is an exception: it is a part of a real
+  emoji.
+- A joiner has nothing to join. It is at the start of the text, or it comes after an ASCII character, a blank or a
+  character that became an escape.
+
+`text` does not escape a backslash. Thus the text `\n` in a file and a real newline look the same in the output.
+
+`json` takes the text that `serde_json` wrote, compact or pretty. `serde_json` escapes only the characters below
+U+0020. The result decodes to the same value. Give it JSON text only: for other text, use `text` or `lines`.
+
+Example:
+
+```rust
+use toolcrates_escape as escape;
+
+println!("{}", escape::text(&session_name));
+eprintln!("error: {}", escape::text_cut(&stderr, 200));
+println!("{}", escape::json(&serde_json::to_string_pretty(&report)?));
+```
+
+The set and the rule for joiners came from `src/transcript.rs` of the tool gopola (commit ea5e0e6). `text_cut` came
+from `src/out.rs` of the tool dapprobe (commit fc3da57). The other copies were in machina (`src/shown.rs`, commit
+9ebd4f8), dartvm (`src/out.rs`) and lumenctl (`src/table.rs`). The copies were not the same. The table gives each
+difference and the choice of the crate:
+
+| Difference | The copies | The crate |
+|---|---|---|
+| The set | machina, dapprobe and dartvm: control characters, U+200B to U+200F, U+202A to U+202E, U+2066 to U+2069, U+FEFF. lumenctl: also U+061C, U+2028, U+2029 and U+2060 to U+2064. gopola: `Default_Ignorable_Code_Point` and U+FFF9 to U+FFFB. | All of these. The small sets let tag characters through, and those can hold a hidden sentence. |
+| One joiner in an emoji or a word | gopola: it stays. The others: always an escape. | It stays. The escape makes emoji and Persian text incorrect. |
+| A joiner at the start of a text or after an escape | gopola: it stays. The others: an escape. | An escape. It joins nothing there, and a name with it looks the same as the name without it. |
+| A newline, a tab, a carriage return | dapprobe and dartvm: `\n`, `\t`, `\r`. machina and gopola: `\u{a}`, `\u{9}`, `\u{d}`. | `\n`, `\t`, `\r`. A person reads these at once. |
+| The replacement | lumenctl: U+FFFD for each character. The others: an escape. | An escape. It shows which character was there. |
+| Characters above U+FFFF in JSON | gopola: a surrogate pair. dapprobe and dartvm: their sets have no such character. | A surrogate pair. JSON has no other escape for them. |
+| Pretty JSON | No copy had it. machina and lumenctl print pretty JSON with no escape. | The newlines and tabs between the tokens stay. |
+
+When a tool moves to the crate, its tests that expect `\u{a}`, U+FFFD or the smaller set need the new text.
+
+## toolcrates-dapframe
+
+```rust
+pub fn read_frame<R: BufRead>(r: &mut R) -> Result<Option<Vec<u8>>, String>   // the body of the next message
+pub fn write_frame<W: Write>(w: &mut W, body: &[u8]) -> io::Result<()>
+pub const MAX_BODY: usize                                                     // 64 MiB
+```
+
+A DAP message has header lines, a blank line and a body. The header `Content-Length` gives the size of the body in
+bytes. `dart debug_adapter` and the flutter adapter also send a `Content-Type` line. netcoredbg does not.
+
+`read_frame` gives the bytes of the body. It does not parse the JSON. It gives `Ok(None)` when the stream ends between
+two messages. It refuses these streams:
+
+- The stream ends in a header or in a body.
+- A header line has no colon, or is longer than 8192 bytes. A message has more than 32 header lines.
+- `Content-Length` is not there, is not a number, or is there two times with different values.
+- `Content-Length` is more than `MAX_BODY`. `read_frame` refuses it before it takes memory for the body.
+
+After an error, stop. The reader does not know its position in the stream. The text of an error is safe to print: the crate sends
+the text from the stream through `toolcrates_escape::text_cut`.
+
+`write_frame` writes the header and the body with one call, then it flushes. When two threads write to the same
+stream, use a lock.
+
+Example:
+
+```rust
+use toolcrates_dapframe::{read_frame, write_frame};
+
+write_frame(&mut adapter_stdin, br#"{"seq":1,"type":"request","command":"initialize"}"#)?;
+while let Some(body) = read_frame(&mut adapter_stdout)? {
+    let message: serde_json::Value = serde_json::from_slice(&body)?;
+}
+```
+
+The code came from `src/frame.rs` of the tool dapprobe (commit fc3da57). The proxy of zed-flutter-reload had a
+second reader (`proxy/src/main.rs`). The table gives each difference and the choice of the crate:
+
+| Difference | dapprobe | zed-flutter-reload | The crate |
+|---|---|---|---|
+| The stream ends in a header | An error | The same as a normal end | An error. A cut message is not a normal end. |
+| Limits on the body and the header | 64 MiB, 8192 bytes, 32 lines | None | The limits. A bad length must not take all the memory. |
+| A `Content-Length` that is not a number | Refused | Ignored, or the last good value | Refused. |
+| Two different lengths | Refused | The last one | Refused. Two readers can disagree on where the body ends. |
+| A header line with no colon | Refused | Ignored | Refused. It shows that the stream is out of step. |
+| The error type | `String` | `io::Error` | `String`, as in the other crates. For an `io::Error`, use `map_err(io::Error::other)`. |
+| The write | One call | Three calls | One call. |
+
+The fixture `dapframe/tests/fixtures/dart-initialize.bin` is the output of `dart debug_adapter` (Dart 3.14.4) after
+one `initialize` request. It has two messages, and no path or name in them.
+
 ## Verified 2026-11-11
 
 `cargo test --locked` on macOS (aarch64):
@@ -388,6 +508,72 @@ The tests check these points:
   `Cap`. A run with no `result` event is `Killed`, and a failed exit code is `Error`. The usage file gives
   `totalNanoAiu` divided by 10⁹, and bad JSON gives `None`.
 
+### The crates of v0.4.0
+
+Verified 2026-12-25. `cargo test --workspace --locked` on macOS (aarch64). The tests of the older crates also ran, with
+the same result as above:
+
+```text
+test tests::a_message_is_written_with_one_call_and_reads_back ... ok
+test tests::an_end_inside_a_message_is_an_error_and_between_messages_is_not ... ok
+test tests::a_wrong_length_shows_as_a_bad_next_header ... ok
+test tests::header_names_have_no_case_and_blank_lines_between_messages_are_skipped ... ok
+test tests::a_hostile_header_is_refused_at_its_limit ... ok
+test tests::reads_a_message_that_arrives_in_pieces ... ok
+test tests::reads_back_to_back_messages_of_two_adapters ... ok
+test tests::a_message_with_no_usable_length_is_refused ... ok
+test tests::what_the_stream_held_is_escaped_in_an_error ... ok
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test tests::a_joiner_with_nothing_to_join_is_written ... ok
+test tests::lines_keeps_newlines_and_tabs_only ... ok
+test tests::a_cut_counts_the_escaped_characters_that_it_removed ... ok
+test tests::control_c1_bidi_and_zero_width_characters_become_visible_escapes ... ok
+test tests::a_run_of_shaping_characters_is_written ... ok
+test tests::characters_that_shape_emoji_and_words_stay ... ok
+test tests::json_text_decodes_to_the_same_value_compact_and_pretty ... ok
+test tests::the_hidden_set_is_the_one_that_unicode_gives ... ok
+test tests::no_character_reaches_the_output_raw_in_any_function ... ok
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.62s
+```
+
+`cargo zigbuild --release --locked --workspace --target x86_64-unknown-linux-musl`:
+
+```text
+    Finished `release` profile [optimized] target(s) in 2.74s
+```
+
+A script compared the set of `toolcrates-escape` with `DerivedCoreProperties.txt` of Unicode 16.0.0 and 17.0.0. The
+set of Unicode here is `Default_Ignorable_Code_Point` and the control characters. The two versions gave the same
+differences:
+
+```text
+in Unicode only: 00AD 200C 200D FE0E FE0F
+in the crate only: 2028 2029 FFF9 FFFA FFFB
+```
+
+A separate program used the two crates for a full session with `dart debug_adapter` (Dart 3.14.4): `initialize`,
+`launch`, `configurationDone` and `disconnect`. The Dart program printed colours, a C1 control, a bidi override, a
+zero-width space and an emoji with a joiner. The program read each message and compared the JSON before and after
+`json`. The end of its output:
+
+```text
+ 151 bytes  event    output
+      text: plain \u{1b}[31mred\u{1b}[0m \u{9b}2J \u{202e}desrever\u{202c} a\u{200b}b 👩‍💻\n
+      json: "plain \u001b[31mred\u001b[0m \u009b2J \u202edesrever\u202c a\u200bb 👩‍💻\n"
+  56 bytes  event    terminated
+  82 bytes  response disconnect
+end: Ok(None); 17 messages, 2067 body bytes; adapter exit status: 0
+```
+
+Copies of five tools ran their own tests with the crates in place of their code:
+
+- dapprobe (the two crates), dartvm and the proxy of zed-flutter-reload: all tests passed with no change (40, 39 and 7).
+- machina: 2 of 115 tests failed. One expected `\u{a}` for a newline. One expected U+2065 and U+206A to stay.
+- gopola: 3 of 474 tests failed. Two expected `\u{a}` and `\u{9}`. One expected a joiner alone to stay.
+
+These are the differences in the table of `toolcrates-escape`. With the new text in those five tests, all tests of
+machina and gopola passed. There was no such run for lumenctl: it changes from U+FFFD to escapes.
+
 ## Extending
 
 To add a crate:
@@ -415,8 +601,18 @@ checks it before a ship (owner ruling, 2026-11-11).
   `objc2-encode`, `objc2-core-foundation`, `objc2-foundation`, `objc2-vision` and `bitflags`. These are the same
   crates that simsignin and dev use.
 - `toolcrates-copilot`: `serde_json` 1.0.154 (with `itoa`, `memchr`, `serde_core`, `zmij`). Nothing else.
+- `toolcrates-escape`: none (2026-12-25). Its tests use `serde_json`.
+- `toolcrates-dapframe`: `toolcrates-escape` only (2026-12-25).
 
 These items were not built on purpose:
+
+- `toolcrates-escape` has no function that gives U+FFFD in place of an escape. An escape tells the reader more.
+- `toolcrates-escape` has no option to escape each joiner. One rule for all tools is easier to test.
+- `toolcrates-escape` does not find letters that look the same, such as a Cyrillic and a Latin "a". It also does not
+  remove all hidden data: one selector or soft hyphen after a letter stays.
+- `toolcrates-escape` has no print macro. Each tool keeps its own.
+- `toolcrates-dapframe` does not parse the JSON, count `seq` numbers or start an adapter. dapprobe does that.
+- `toolcrates-dapframe` has no async reader. The tools that use it have threads.
 
 - `toolcrates-since` does not read time zone names other than `SAST`. It does not read words such as `yesterday`
   or `today`. A bare number with no unit is an error, because `90` could mean seconds or a year. To add a form, add
